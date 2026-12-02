@@ -39,3 +39,5 @@ playwright-report/
 
 # Isolated development checks
 .test-deps/
+
+TODO.md

@@ -5,6 +5,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -68,14 +69,16 @@ def open_browser(url):
     return thread
 
 
-def main(argv=None):
+def main(argv=None, *, build_frontend=None, open_by_default=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "config/config.yml")
     parser.add_argument("--source", help="readsb aircraft.json local/shared path or HTTP(S) URL")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8080)
-    parser.add_argument("--open", action="store_true")
+    parser.add_argument("--host", default=os.environ.get("PLANE_TRACKER_HOST", "127.0.0.1"))
+    parser.add_argument("--port", type=int, default=os.environ.get("PLANE_TRACKER_PORT", "8080"))
+    parser.add_argument("--open", action=argparse.BooleanOptionalAction, default=open_by_default)
     args = parser.parse_args(argv)
+    if not 1 <= args.port <= 65535:
+        parser.error("Port must be between 1 and 65535")
     try:
         config = yaml.safe_load(args.config.read_text(encoding="utf-8-sig")) or {}
     except FileNotFoundError:
@@ -98,6 +101,11 @@ def main(argv=None):
         source_path = Path(source)
         source = str(source_path if source_path.is_absolute() else ROOT / source_path)
     dist = ROOT / "src/plane_tracker/gui/dist"
+    if build_frontend is not None:
+        try:
+            build_frontend(dist.parent)
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            parser.error(f"Frontend build failed: {exc}")
     if not (dist / "index.html").exists():
         parser.error("Build the frontend first: cd src/plane_tracker/gui && npm ci && npm run build")
     dsn = (
