@@ -1,4 +1,4 @@
-"""Optional Proxmox host temperature via a restricted SSH sensor account."""
+#Optional Proxmox host temperature via a restricted SSH sensor account
 
 import json
 import math

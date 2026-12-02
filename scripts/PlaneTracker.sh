@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copy this file to /home/przemek/Desktop/PlaneTracker.sh.
+
 set -Eeuo pipefail
 
 PROJECT_DIR="/home/przemek/PlaneTracker"
@@ -15,7 +15,7 @@ trap 'printf "\nLaunch failed at line %s. See the error above.\n" "$LINENO" >&2'
 [[ -d "$PROJECT_DIR" ]] || fail "Project folder not found: $PROJECT_DIR"
 [[ -x "$PYTHON" ]] || fail "Python environment missing. Run: python3 -m venv '$PROJECT_DIR/venv'"
 cd "$PROJECT_DIR"
-# Optional local environment file; keep database secrets outside the repository.
+
 if [[ -f "$HOME/.config/planetracker/environment" ]]; then
     set -a
     source "$HOME/.config/planetracker/environment"
@@ -29,7 +29,6 @@ fi
 export PLANE_TRACKER_HOST="${PLANE_TRACKER_HOST:-0.0.0.0}"
 export PLANE_TRACKER_PORT="${PLANE_TRACKER_PORT:-8080}"
 
-# Release this app's listening port before rebuilding and starting a new server.
 "$PYTHON" - "$PROJECT_DIR" "$PLANE_TRACKER_PORT" <<'PY'
 from pathlib import Path
 import sys
@@ -55,8 +54,8 @@ try:
             process = psutil.Process(pid)
             command = process.cmdline()
             cwd = Path(process.cwd()).resolve()
-            scripts = {project / 'main.py', project / 'scripts/run_web.py'}
-            is_script = any((cwd / arg).resolve() in scripts for arg in command[1:] if not arg.startswith('-'))
+            script = project / 'main.py'
+            is_script = any((cwd / arg).resolve() == script for arg in command[1:] if not arg.startswith('-'))
             is_module = any(command[i:i + 2] == ['-m', 'plane_tracker.web']
                             for i in range(len(command) - 1)) and cwd == project
             if not (is_script or is_module):

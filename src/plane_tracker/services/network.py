@@ -1,24 +1,10 @@
 import socket
 import time
-from datetime import datetime
-from time import localtime, strftime
 
 import requests
 
-from collections import deque
 
 from ..core.text import clean_string
-
-
-def make_json_safe(value):
-    if isinstance(value, deque):
-        return [make_json_safe(item) for item in value]
-    if isinstance(value, dict):
-        return {key: make_json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [make_json_safe(item) for item in value]
-    return value
-
 
 
 def connect(server):
@@ -81,7 +67,3 @@ def fetch_plane_info(icao):
         return {'last_api_error': time.time(), 'api_error_msg': f'ConnectionError: {e}'}
     except Exception as e:
         return {'last_api_error': time.time(), 'api_error_msg': f'{type(e).__name__}: {e}'}
-
-
-def upload_to_firebase(plane_data):
-    pass

@@ -1,13 +1,15 @@
-"""Background publishing of daily statistics using the legacy Firebase schema."""
+#Publish daily statistics to Firebase
 
 from collections import Counter
 from datetime import datetime, timedelta
 import time
 import threading
 
-from ..orchestration import FIREBASE_DATABASE_URL
 from ..core.geometry import calculate_distance
-from .state import number, text, local_day, LONDON
+from .state import LONDON, local_day, number, text
+
+
+FIREBASE_DATABASE_URL = "https://rpi-flight-tracker-default-rtdb.europe-west1.firebasedatabase.app"
 
 
 def daily_payload(state):
@@ -61,8 +63,7 @@ class StatsUploader:
         self.upload_lock = threading.Lock()
 
     def upload_once(self):
-        # One writer, atomic root replacement: Firebase is dedicated to this tracker.
-        # Replacing on every upload also cleans old dates after a missed midnight/restart.
+        #Replacing the daily snapshot clears old dates
         import firebase_admin
         from firebase_admin import credentials, db
 
@@ -93,7 +94,7 @@ class StatsUploader:
                 try:
                     self.upload_once()
                 except Exception as error:
-                    # Avoid logging credential paths, secrets or SDK response bodies.
+                    #Log the error type to keep credentials private
                     with self.state.lock:
                         self.state.firebase_available = False
                         self.state._event(

@@ -1,7 +1,8 @@
-"""PostgreSQL persistence. Writes are queued, transactional and safe to replay."""
+#Queue PostgreSQL writes for safe retries
 
 from collections import deque
 from datetime import datetime, timezone
+from itertools import islice
 import threading
 import time
 
@@ -35,7 +36,7 @@ class PostgresStore:
     def enqueue(self, kind, payload):
         with self.lock:
             if len(self.pending) >= self.capacity:
-                # Preserve already accepted records; explicitly report rejected new events.
+                #Keep queued records when the buffer fills
                 self.dropped += 1
                 if self.dropped == 1 or self.dropped % 1000 == 0:
                     self.report("Database write buffer full; new records are being lost", "warning")
@@ -164,13 +165,13 @@ class PostgresStore:
                         else:
                             raise ValueError("Unknown persistence event")
         except Exception:
-            # IDs created in a rolled-back transaction no longer exist.
+            #IDs created in a rolled-back transaction no longer exist
             self.ids.clear()
             raise
 
     def flush(self):
         with self.lock:
-            batch = list(self.pending)[:2000]
+            batch = list(islice(self.pending, 2000))
         if not batch:
             return
         try:
@@ -213,7 +214,7 @@ class PostgresStore:
             self.report("Shutdown with unsaved database records in RAM", "warning")
 
     def restore(self, state, now):
-        """Run before workers start. Never overwrite live state on reconnect."""
+        #Restore only before workers start
         from .state import local_day
 
         with self.connect() as conn:
@@ -230,7 +231,7 @@ class PostgresStore:
                     state.lookup_after[icao] = row["metadata_retry_at"].timestamp()
                 if row["stats_date"] == local_day(now):
                     state.daily[icao] = row["daily"]
-            # Stream the last day, rather than loading an unbounded result into memory.
+            #Stream the last day of positions
             with conn.cursor(name="position_restore") as cur:
                 cur.execute(
                     """SELECT a.icao,p.* FROM aircraft_positions p JOIN aircraft a ON a.id=p.aircraft_id

@@ -1,6 +1,4 @@
 firebase_admin==7.4.0
-matplotlib>=3.10,<4
-pandas>=2.2,<3
 psutil==7.2.2
 PyYAML==6.0.3
 requests==2.34.2

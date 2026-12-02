@@ -1,4 +1,4 @@
-"""Read receiver data, enrich aircraft metadata, and aggregate dashboard statistics."""
+#Collect live aircraft and dashboard statistics
 
 from collections import Counter, deque
 from datetime import datetime
@@ -32,7 +32,7 @@ def local_day(epoch=None):
 
 
 def chart_points(points, limit=1500):
-    # Keep first/last and bucket extrema; full-resolution records remain in PostgreSQL.
+    #Keep bucket extrema and endpoints
     values = list(points)
     if len(values) <= limit:
         return values
@@ -42,16 +42,25 @@ def chart_points(points, limit=1500):
         bucket = values[i : i + size]
         candidates = [bucket[0], bucket[-1]]
         for field in ("altitude", "hits", "active", "total"):
-            valid = [p for p in bucket if number(p.get(field)) is not None]
+            valid = []
+            for point in bucket:
+                if number(point.get(field)) is not None:
+                    valid.append(point)
             if valid:
-                candidates.extend((min(valid, key=lambda p: p[field]), max(valid, key=lambda p: p[field])))
-        result.extend(sorted({p["timestamp"]: p for p in candidates}.values(), key=lambda p: p["timestamp"]))
+                lowest = min(valid, key=lambda point: point[field])
+                highest = max(valid, key=lambda point: point[field])
+                candidates.extend((lowest, highest))
+
+        points_by_timestamp = {}
+        for point in candidates:
+            points_by_timestamp[point["timestamp"]] = point
+        for timestamp in sorted(points_by_timestamp):
+            result.append(points_by_timestamp[timestamp])
     return result
 
 
 def aircraft_chart_points(points):
-    # Keep short reception outages in the same encounter. Insert silence before
-    # downsampling so retained samples cannot be mistaken for a reception gap.
+    #Insert silence before downsampling
     values = list(points)
     first = 0
     for i in range(1, len(values)):
@@ -201,17 +210,12 @@ class LiveState:
                 },
             )
 
-    def reload_history(self, now=None):
-        # Compatibility for old callers; runtime persistence no longer reads CSV or JSON.
-        with self.lock:
-            self._roll_day(local_day(now.timestamp() if now else None))
-
     def restore_position(self, p, now):
         icao, timestamp = p["icao"], p["received"]
         self.position_samples[icao] = max(self.position_samples.get(icao, 0), p["position_time"])
         if local_day(timestamp) == self.day:
             row = self.daily.setdefault(icao, {})
-            # Recover positions committed just before a crash, before the periodic aircraft upsert.
+            #Recover positions saved before the aircraft row
             if p["position_time"] > (number(row.get("lastPositionTime")) or 0):
                 previous = dict(row)
                 row.update({k: v for k, v in p.items() if k not in ("received", "bearing")})
@@ -261,7 +265,7 @@ class LiveState:
                 self.message_samples.pop(icao, None)
 
     def _aircraft_message_rate(self, icao, timestamp, counter):
-        """Messages/min from receiver counter deltas, never from position counts."""
+        #Calculate the rate from receiver counters
         counter = number(counter)
         samples = self.message_samples.setdefault(icao, deque())
         if counter is None or counter < 0:
@@ -356,7 +360,7 @@ class LiveState:
                     continue
                 previous_daily = self.daily.get(icao, {})
                 last_position = self.position_samples.get(icao, number(previous_daily.get("lastPositionTime")))
-                # readsb rounds seen_pos; tolerate sub-0.1s timestamp jitter.
+                #Allow for timestamp rounding in readsb
                 new_hit = last_position is None or position_time - last_position >= 0.1 - 1e-6
                 today_position = local_day(position_time) == self.day
                 hits = int(number(previous_daily.get("positionHits")) or 0)
@@ -397,46 +401,8 @@ class LiveState:
                 self.tracks[icao] = plane
                 self.dirty.add(icao)
                 if new_hit and self.store and self.keep_history:
-                    position = {
-                        k: plane.get(k)
-                        for k in (
-                            "icao",
-                            "flight",
-                            "lat",
-                            "lon",
-                            "altitude",
-                            "speed",
-                            "track",
-                            "baro_rate",
-                            "squawk",
-                            "distance",
-                            "position_time",
-                            "messageRate",
-                        )
-                    }
-                    for key in ("altitude", "speed", "track", "baro_rate"):
-                        position[key] = number(position.get(key))
-                    position.update(
-                        icao=icao,
-                        received=timestamp,
-                        bearing=calculate_bearing(*self.home, lat, lon) if (lat, lon) != self.home else None,
-                    )
-                    self.store.enqueue("position", position)
-                recent_hits = self.aircraft_hits.setdefault(icao, deque())
-                while recent_hits and timestamp - recent_hits[0] >= 60:
-                    recent_hits.popleft()
-                samples = self.aircraft_history.setdefault(icao, deque())
-                while samples and timestamp - samples[0]["timestamp"] > HISTORY_SECONDS:
-                    samples.popleft()
-                if (
-                    not samples
-                    or number(plane["altitude"]) != samples[-1]["altitude"]
-                    or plane["messageRate"] != samples[-1]["hits"]
-                    or timestamp - samples[-1]["timestamp"] >= 60
-                ):
-                    samples.append(
-                        {"timestamp": timestamp, "altitude": number(plane["altitude"]), "hits": plane["messageRate"]}
-                    )
+                    self._save_position(plane, timestamp)
+                self._record_aircraft_sample(plane, timestamp)
                 if icao not in self.daily and icao not in self.history:
                     self._event(f"{text(plane['flight']) or icao} detected", "new")
                 previous = self.daily.get(icao, self.history.get(icao, {}))
@@ -468,6 +434,50 @@ class LiveState:
             self._record_sample(
                 timestamp, sum(now - p["position_time"] <= POSITION_TTL for p in self.tracks.values()), "live"
             )
+
+    def _save_position(self, plane, timestamp):
+        fields = (
+            "icao",
+            "flight",
+            "lat",
+            "lon",
+            "altitude",
+            "speed",
+            "track",
+            "baro_rate",
+            "squawk",
+            "distance",
+            "position_time",
+            "messageRate",
+        )
+        position = {field: plane[field] for field in fields}
+        coordinates = (plane["lat"], plane["lon"])
+        bearing = None
+        if coordinates != self.home:
+            bearing = calculate_bearing(*self.home, *coordinates)
+        position["received"] = timestamp
+        position["bearing"] = bearing
+        self.store.enqueue("position", position)
+
+    def _record_aircraft_sample(self, plane, timestamp):
+        icao = plane["icao"]
+        recent_hits = self.aircraft_hits.setdefault(icao, deque())
+        while recent_hits and timestamp - recent_hits[0] >= 60:
+            recent_hits.popleft()
+
+        samples = self.aircraft_history.setdefault(icao, deque())
+        while samples and timestamp - samples[0]["timestamp"] > HISTORY_SECONDS:
+            samples.popleft()
+
+        altitude = plane["altitude"]
+        message_rate = plane["messageRate"]
+        if samples:
+            previous = samples[-1]
+            unchanged = altitude == previous["altitude"] and message_rate == previous["hits"]
+            if unchanged and timestamp - previous["timestamp"] < 60:
+                return
+        samples.append({"timestamp": timestamp, "altitude": altitude, "hits": message_rate})
+
 
     def _append_polar(self, timestamp, bins):
         if self.polar_samples and self.polar_samples[-1][0] == timestamp:
@@ -547,7 +557,7 @@ class LiveState:
             self.dirty.add(icao)
 
     def _metadata_run(self):
-        # One worker, at most one request per second; receiver polling never waits on the API.
+        #Limit metadata requests to one per second
         while not self.stop_event.is_set():
             try:
                 self._metadata_once()
@@ -565,17 +575,24 @@ class LiveState:
             self.message_rate = None
 
     def _rows(self):
-        # Merge by ICAO so history and current observations cannot double-count aircraft.
-        rows = {k: dict(v) for k, v in self.history.items()}
+        #Merge daily aircraft by ICAO
+        rows = {}
+        for icao, record in self.history.items():
+            rows[icao] = record.copy()
         for icao, plane in self.daily.items():
             previous = rows.get(icao, {})
-            merged = {**previous, **{k: v for k, v in plane.items() if text(v)}}
+            merged = previous.copy()
+            for field, value in plane.items():
+                if text(value):
+                    merged[field] = value
             for key in ("altitude", "speed", "distance"):
                 values = [v for v in (number(previous.get(key)), number(plane.get(key))) if v is not None]
                 merged[key] = max(values) if values else None
             rows[icao] = merged
         for icao, row in rows.items():
-            row.update({k: v for k, v in self.metadata.get(icao, {}).items() if text(v)})
+            for field, value in self.metadata.get(icao, {}).items():
+                if text(value):
+                    row[field] = value
         return rows
 
     def _summary(self):
@@ -583,7 +600,12 @@ class LiveState:
         values = list(rows.values())
 
         def known(key):
-            return [text(row.get(key)) for row in values if text(row.get(key))]
+            known_values = []
+            for row in values:
+                value = text(row.get(key))
+                if value is not None:
+                    known_values.append(value)
+            return known_values
 
         def top(key):
             counts = Counter(known(key))
@@ -764,7 +786,7 @@ class LiveState:
 
     def start(self):
         if self.store:
-            # Log callback must not acquire the state lock while holding the queue lock.
+            #Log outside the queue lock
             self.store.start(lambda message, level: self._event(message, level))
         self.thread = threading.Thread(target=self._run, name="web-receiver", daemon=True)
         self.thread.start()

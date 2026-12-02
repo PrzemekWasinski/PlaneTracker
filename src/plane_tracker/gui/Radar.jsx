@@ -10,7 +10,7 @@ export function Icon({name}){
  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>;
 }
 export default function Radar({config,aircraft,selected,onSelect,follow,onFollowChange,trails,showLabels,unit,connection}){
- const host=useRef(),mapRef=useRef(),markers=useRef(new Map()),homeMarker=useRef();
+ const host=useRef(),mapRef=useRef(),markers=useRef(new Map());
  const current=useRef();current.current={aircraft,selected,onSelect,follow,onFollowChange,trails,showLabels};
  const [mapError,setMapError]=useState(false),[ready,setReady]=useState(0),[fullscreen,setFullscreen]=useState(false);
  useEffect(()=>{
@@ -36,7 +36,7 @@ export default function Radar({config,aircraft,selected,onSelect,follow,onFollow
   map.on('dragstart',()=>current.current.onFollowChange(false));
   map.on('click',()=>current.current.onSelect(null));
   const home=document.createElement('div');home.className='home-marker';home.title='Receiver';
-  homeMarker.current=new maplibregl.Marker({element:home}).setLngLat([config.home.lon,config.home.lat]).addTo(map);
+  new maplibregl.Marker({element:home}).setLngLat([config.home.lon,config.home.lat]).addTo(map);
   const abort=new AbortController();
   let styleFailed=false;
   fetch(config.mapStyle,{signal:abort.signal})
@@ -76,7 +76,22 @@ export default function Radar({config,aircraft,selected,onSelect,follow,onFollow
    item.label.hidden=!showLabels;
   }
   const source=map.getSource('trails');
-  if(source)source.setData({type:'FeatureCollection',features:aircraft.filter(p=>p.trail.length>1&&(trails==='all'||(trails==='selected'&&p.icao===selected))).map(p=>({type:'Feature',geometry:{type:'LineString',coordinates:p.trail},properties:{selected:p.icao===selected}}))});
+  if (source) {
+   const features = [];
+   for (const plane of aircraft) {
+    const isSelected = plane.icao === selected;
+    const showTrail = trails === 'all' || (trails === 'selected' && isSelected);
+    if (!showTrail || plane.trail.length <= 1) {
+     continue;
+    }
+    features.push({
+     type: 'Feature',
+     geometry: {type: 'LineString', coordinates: plane.trail},
+     properties: {selected: isSelected},
+    });
+   }
+   source.setData({type: 'FeatureCollection', features});
+  }
   const target=aircraft.find(p=>p.icao===selected);
   if(follow&&target)map.easeTo({center:[target.lon,target.lat],duration:850});
  },[aircraft,selected,follow,trails,showLabels,ready]);

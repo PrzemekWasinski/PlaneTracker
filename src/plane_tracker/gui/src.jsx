@@ -72,41 +72,101 @@ function App(){
   const cutoff=data.timestamp;
   if(!Number.isFinite(cutoff))return;
   setHistoryClearedAt(cutoff);
-  try{localStorage.setItem(historyResetKey,String(cutoff))}catch{/* Clearing still works for this session. */}
+  try{localStorage.setItem(historyResetKey,String(cutoff))}catch {
+   //Keep the cutoff for this session
+  }
  }
  const [polarWindow,setPolarWindow]=useState(86400);
  const unit='NM',trails='all',labels=true;
- useEffect(()=>{
-  let stopped=false,timer,controller;
-  async function poll(){
-   controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),5000);
-   try{
-    const response=await fetch('/api/state',{signal:controller.signal,cache:'no-store'});if(!response.ok)throw Error();
-    const state=await response.json();
-    if(!stopped){setData(state);setConnected(true)}
-   }catch{if(!stopped)setConnected(false)}
-   finally{clearTimeout(timeout);if(!stopped)timer=setTimeout(poll,1000)}
+ useEffect(() => {
+  let stopped = false;
+  let timer;
+  let controller;
+
+  async function poll() {
+   controller = new AbortController();
+   const timeout = setTimeout(() => controller.abort(), 5000);
+
+   try {
+    const response = await fetch('/api/state', {signal: controller.signal, cache: 'no-store'});
+    if (!response.ok) {
+     throw new Error('Could not fetch tracker state');
+    }
+    const state = await response.json();
+    if (!stopped) {
+     setData(state);
+     setConnected(true);
+    }
+   } catch {
+    if (!stopped) {
+     setConnected(false);
+    }
+   } finally {
+    clearTimeout(timeout);
+    if (!stopped) {
+     timer = setTimeout(poll, 1000);
+    }
+   }
   }
-  poll();return()=>{stopped=true;clearTimeout(timer);controller?.abort()};
- },[]);
- useEffect(()=>{
-  let stopped=false,timer;const controller=new AbortController();
-  async function load(){try{const r=await fetch('/api/config',{signal:controller.signal});if(!r.ok)throw Error();const c=await r.json();if(!stopped)setConfig(c)}catch{if(!stopped)timer=setTimeout(load,3000)}}
-  load();return()=>{stopped=true;controller.abort();clearTimeout(timer)};
- },[]);
+
+  poll();
+  return () => {
+   stopped = true;
+   clearTimeout(timer);
+   controller?.abort();
+  };
+ }, []);
+
+ useEffect(() => {
+  let stopped = false;
+  let timer;
+  const controller = new AbortController();
+
+  async function loadConfig() {
+   try {
+    const response = await fetch('/api/config', {signal: controller.signal});
+    if (!response.ok) {
+     throw new Error('Could not fetch tracker configuration');
+    }
+    const nextConfig = await response.json();
+    if (!stopped) {
+     setConfig(nextConfig);
+    }
+   } catch {
+    if (!stopped) {
+     timer = setTimeout(loadConfig, 3000);
+    }
+   }
+  }
+
+  loadConfig();
+  return () => {
+   stopped = true;
+   controller.abort();
+   clearTimeout(timer);
+  };
+ }, []);
+
  const sourceStatus=connected?data.receiver.status:'disconnected';
  const live=sourceStatus==='live';
  const aircraft=live?data.aircraft:[];
- const available=live?data.aircraft:[];
- const manualPlane=available.find(p=>p.icao===manualSelection);
- const nearest=aircraft.reduce((best,p)=>Number.isFinite(p.distanceKm)&&(!best||p.distanceKm<best.distanceKm)?p:best,null);
+ const manualPlane=aircraft.find(plane=>plane.icao===manualSelection);
+ let nearest = null;
+ for (const candidate of aircraft) {
+  if (!Number.isFinite(candidate.distanceKm)) {
+   continue;
+  }
+  if (!nearest || candidate.distanceKm < nearest.distanceKm) {
+   nearest = candidate;
+  }
+ }
  const plane=manualPlane||nearest;
  const selected=plane?.icao||null;
  useEffect(()=>{if(manualSelection&&!manualPlane){setManualSelection(null);setFollow(false)}},[manualSelection,manualPlane]);
  const s=data.stats,health=data.system;
  const model=plane?.model||'';
  const manufacturer=plane?.manufacturer?.trim()||'';
- // Older caches may contain only the unambiguous Airbus A3xx model family.
+ //Infer Airbus from known A3xx models
  const displayManufacturer=manufacturer||(/^A3(?:00|10|18|19|20|21|30|40|50|80)(?:[ -]|$)/i.test(model)?'Airbus':'');
  const modelName=displayManufacturer&&!model.toLowerCase().startsWith(displayManufacturer.toLowerCase())?`${displayManufacturer} ${model}`.trim():model;
  const distanceText=v=>fmt(v===null||v===undefined?null:v*factors[unit],' '+unit,1);

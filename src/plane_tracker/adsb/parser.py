@@ -3,6 +3,15 @@ from datetime import datetime
 
 
 
+def read_number(value, convert=float):
+    if value is None:
+        return "-"
+    try:
+        return convert(value)
+    except (TypeError, ValueError):
+        return "-"
+
+
 def parse_aircraft(aircraft):
     hex_code = aircraft.get("hex", "").upper().strip()
     if not hex_code:
@@ -24,54 +33,12 @@ def parse_aircraft(aircraft):
     altitude = aircraft.get("alt_baro")
     if altitude is None:
         altitude = aircraft.get("alt_geom")
-    if altitude is not None:
-        try:
-            altitude = int(altitude)
-        except (TypeError, ValueError):
-            altitude = "-"
-    else:
-        altitude = "-"
 
-    speed = aircraft.get("gs")
-    if speed is not None:
-        try:
-            speed = float(speed)
-        except (TypeError, ValueError):
-            speed = "-"
-    else:
-        speed = "-"
-
-    track = aircraft.get("track")
-    if track is not None:
-        try:
-            track = float(track)
-        except (TypeError, ValueError):
-            track = "-"
-    else:
-        track = "-"
-
-    flight = aircraft.get("flight", "-")
-    if flight is not None:
-        flight = str(flight).strip() or "-"
-    else:
+    flight = aircraft.get("flight")
+    if flight is None:
         flight = "-"
-
-    baro_rate = aircraft.get("baro_rate")
-    if baro_rate is not None:
-        try:
-            baro_rate = int(baro_rate)
-        except (TypeError, ValueError):
-            baro_rate = "-"
     else:
-        baro_rate = "-"
-
-    def _num(val, cast=float):
-        if val is None:
-            return "-"
-        try:
-            return cast(val)
-        except (TypeError, ValueError):
-            return "-"
+        flight = str(flight).strip() or "-"
 
     return {
         'icao': hex_code,
@@ -79,32 +46,32 @@ def parse_aircraft(aircraft):
         'squawk': aircraft.get('squawk') or '-',
         'category': aircraft.get('category') or '-',
         'emergency': aircraft.get('emergency') or '-',
-        'altitude': altitude,
-        'alt_geom': _num(aircraft.get('alt_geom'), int),
-        'baro_rate': baro_rate,
-        'geom_rate': _num(aircraft.get('geom_rate'), int),
-        'speed': speed,
-        'ias': _num(aircraft.get('ias'), int),
-        'tas': _num(aircraft.get('tas'), int),
-        'mach': _num(aircraft.get('mach')),
-        'track': track,
-        'track_rate': _num(aircraft.get('track_rate')),
-        'mag_heading': _num(aircraft.get('mag_heading')),
-        'true_heading': _num(aircraft.get('true_heading')),
-        'nav_heading': _num(aircraft.get('nav_heading')),
-        'nav_altitude_fms': _num(aircraft.get('nav_altitude_fms'), int),
-        'nav_altitude_mcp': _num(aircraft.get('nav_altitude_mcp'), int),
-        'nav_qnh': _num(aircraft.get('nav_qnh')),
+        'altitude': read_number(altitude, int),
+        'alt_geom': read_number(aircraft.get('alt_geom'), int),
+        'baro_rate': read_number(aircraft.get('baro_rate'), int),
+        'geom_rate': read_number(aircraft.get('geom_rate'), int),
+        'speed': read_number(aircraft.get('gs')),
+        'ias': read_number(aircraft.get('ias'), int),
+        'tas': read_number(aircraft.get('tas'), int),
+        'mach': read_number(aircraft.get('mach')),
+        'track': read_number(aircraft.get('track')),
+        'track_rate': read_number(aircraft.get('track_rate')),
+        'mag_heading': read_number(aircraft.get('mag_heading')),
+        'true_heading': read_number(aircraft.get('true_heading')),
+        'nav_heading': read_number(aircraft.get('nav_heading')),
+        'nav_altitude_fms': read_number(aircraft.get('nav_altitude_fms'), int),
+        'nav_altitude_mcp': read_number(aircraft.get('nav_altitude_mcp'), int),
+        'nav_qnh': read_number(aircraft.get('nav_qnh')),
         'nav_modes': str(aircraft.get('nav_modes') or '-'),
-        'roll': _num(aircraft.get('roll')),
-        'oat': _num(aircraft.get('oat'), int),
-        'tat': _num(aircraft.get('tat'), int),
-        'wd': _num(aircraft.get('wd'), int),
-        'ws': _num(aircraft.get('ws'), int),
-        'rssi': _num(aircraft.get('rssi')),
-        'seen': _num(aircraft.get('seen')),
-        'seen_pos': _num(aircraft.get('seen_pos')),
-        'messages': _num(aircraft.get('messages'), int),
+        'roll': read_number(aircraft.get('roll')),
+        'oat': read_number(aircraft.get('oat'), int),
+        'tat': read_number(aircraft.get('tat'), int),
+        'wd': read_number(aircraft.get('wd'), int),
+        'ws': read_number(aircraft.get('ws'), int),
+        'rssi': read_number(aircraft.get('rssi')),
+        'seen': read_number(aircraft.get('seen')),
+        'seen_pos': read_number(aircraft.get('seen_pos')),
+        'messages': read_number(aircraft.get('messages'), int),
         'lat': lat,
         'lon': lon,
         'manufacturer': '-',

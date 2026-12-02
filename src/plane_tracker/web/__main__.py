@@ -1,4 +1,4 @@
-"""Serve the live web UI and a read-only, same-origin snapshot API."""
+#Serve the live radar and snapshot API
 
 import argparse
 from functools import partial
@@ -60,7 +60,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def open_browser(url):
-    # SSH sessions may choose a blocking text browser, which cannot render this UI.
+    #Skip browser launch in headless Linux sessions
     if sys.platform.startswith("linux") and not any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY")):
         print("No graphical desktop detected; open the URL in a browser on your computer.", flush=True)
         return None
@@ -70,7 +70,7 @@ def open_browser(url):
 
 
 def main(argv=None, *, build_frontend=None, open_by_default=False):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Serve the live radar and its snapshot API")
     parser.add_argument("--config", type=Path, default=ROOT / "config/config.yml")
     parser.add_argument("--source", help="readsb aircraft.json local/shared path or HTTP(S) URL")
     parser.add_argument("--host", default=os.environ.get("PLANE_TRACKER_HOST", "127.0.0.1"))
